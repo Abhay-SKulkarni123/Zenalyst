@@ -3,3 +3,7 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Private working notes: never commit or push these.
+PROJECT_STORY_PRIVATE.md
+PHASE_REPORTS_PRIVATE/
