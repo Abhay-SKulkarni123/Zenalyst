@@ -74,7 +74,6 @@ def test_cast_boolean_invalid(raw):
     ("MM-DD-YYYY", "07-05-2026", date(2026, 7, 5)),
     ("YYYY-MM-DD", "2026-07-05", date(2026, 7, 5)),
     ("DD-Mon-YYYY", "05-Jul-2026", date(2026, 7, 5)),
-    ("DD-Mon-YYYY", "05-jul-2026", date(2026, 7, 5)),
 ])
 def test_cast_date_supported_formats(fmt, raw, expected):
     res = cast_date(raw, fmt)
@@ -88,6 +87,8 @@ def test_cast_date_supported_formats(fmt, raw, expected):
     ("MM/DD/YYYY", "31/04/2026"),
     ("YYYY-MM-DD", "05/07/2026"),
     ("DD-Mon-YYYY", "05-July-2026"),
+    ("DD-Mon-YYYY", "05-jul-2026"),  # wrong month abbreviation casing
+    ("DD-Mon-YYYY", "05-JUL-2026"),  # wrong month abbreviation casing
     ("DD/MM/YYYY", "5/7/2026"),
     ("DD/MM/YYYY", ""),
     (None, "05/07/2026"),
@@ -129,6 +130,6 @@ def test_has_leading_zero_none_and_blank():
 def test_date_ambiguity_helper():
     assert is_ambiguous_date_value("05/07/2026", "DD/MM/YYYY") is True
     assert is_ambiguous_date_value("13/07/2026", "DD/MM/YYYY") is False
-    assert is_ambiguous_date_value("31/04/2026", "DD/MM/YYYY") is None
+    assert is_ambiguous_date_value("31/04/2026", "DD/MM/YYYY") is None  # invalid under suggested format
     assert is_ambiguous_date_value("2026-07-05", "YYYY-MM-DD") is False
-    assert is_ambiguous_date_value("07/07/2026", "DD/MM/YYYY") is True  # both parse when swapped
+    assert is_ambiguous_date_value("07/07/2026", "DD/MM/YYYY") is False  # swapped parse gives same date

@@ -120,13 +120,13 @@ def test_date_ambiguous_ignores_values_not_convertible_by_suggested_format():
     assert res["passed"] is False
 
 
-def test_date_ambiguous_same_day_month_counts_as_ambiguous_if_swapped_valid():
-    # 07/07/2026 is convertible as DD/MM and also as MM/DD (same date) -> swapped-valid
+def test_date_ambiguous_same_day_month_is_not_ambiguous_when_swap_is_same_date():
+    # 07/07/2026 parses under both DD/MM and MM/DD, but the calendar date is identical.
     r = rows(["07/07/2026"], source_name="Date")
     res = check_date_ambiguous(r, source_name="Date", fmt="DD/MM/YYYY")
     assert res["checked"] == 1
-    assert res["failed"] == 1
-    assert res["passed"] is False
+    assert res["failed"] == 0
+    assert res["passed"] is True
 
 
 def test_date_ambiguous_no_checked_values_passes():

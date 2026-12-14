@@ -108,15 +108,11 @@ def _parse_date_with_format(normalized: str, fmt: str) -> date | None:
         parsed = datetime.strptime(normalized, pattern)
     except ValueError:
         return None
-    # Round-trip check rejects values that parse loosely.
+    # Round-trip check rejects values that parse loosely (e.g. missing
+    # zero-padding). For DD-Mon-YYYY we also require the exact month
+    # abbreviation casing/format produced by strftime (e.g. "05-Jul-2026").
     if parsed.strftime(pattern) != normalized:
-        # DD-Mon-YYYY accepts case-insensitive month abbreviations in parsing on
-        # some platforms; compare case-insensitively for this format only.
-        if fmt == "DD-Mon-YYYY":
-            if parsed.strftime(pattern).lower() != normalized.lower():
-                return None
-        else:
-            return None
+        return None
     return parsed.date()
 
 
@@ -162,8 +158,10 @@ def has_leading_zero(raw_value: Any) -> bool:
 def is_ambiguous_date_value(normalized: str, fmt: str) -> bool | None:
     """Return True/False when convertible under fmt; None when not convertible.
 
-    A value is ambiguous if it is also a valid date with day and month swapped.
-    Formats without a day/month swap pair are never ambiguous.
+    A value is genuinely ambiguous only when it parses with the suggested
+    format, also parses with the swapped day/month format, and the two parses
+    produce different calendar dates. Same day/month values (e.g. 07/07/2026)
+    are not ambiguous.
     """
     parsed = _parse_date_with_format(normalized, fmt)
     if parsed is None:
@@ -172,4 +170,6 @@ def is_ambiguous_date_value(normalized: str, fmt: str) -> bool | None:
     if swapped_fmt is None:
         return False
     swapped = _parse_date_with_format(normalized, swapped_fmt)
-    return swapped is not None
+    if swapped is None:
+        return False
+    return swapped != parsed
