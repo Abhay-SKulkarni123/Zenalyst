@@ -4,19 +4,26 @@
 
 .PHONY: setup migrate seed run test
 
+# Use the virtualenv Python for the current OS.
+ifeq ($(OS),Windows_NT)
+VENV_PYTHON := .venv/Scripts/python
+else
+VENV_PYTHON := .venv/bin/python
+endif
+
 setup:    ## create a virtual environment and install dependencies
 	python -m venv .venv
-	.venv/Scripts/python -m pip install --upgrade pip
-	.venv/Scripts/python -m pip install -r requirements-dev.txt
+	$(VENV_PYTHON) -m pip install --upgrade pip
+	$(VENV_PYTHON) -m pip install -r requirements-dev.txt
 
 migrate:  ## create every table your service needs, on an empty database
-	.venv/Scripts/python -m app.db.migrate
+	$(VENV_PYTHON) -m app.db.migrate
 
 seed:     ## load the raw rows (hint: python seed/load_seed.py)
-	.venv/Scripts/python seed/load_seed.py
+	$(VENV_PYTHON) seed/load_seed.py
 
 run:      ## start the API on http://localhost:8000
-	@echo "TODO: make run (Phase 4+)" && exit 1
+	$(VENV_PYTHON) -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 test:     ## run your unit and database tests, then tests/public against the running service
-	.venv/Scripts/python -m pytest -q
+	$(VENV_PYTHON) -m pytest -q

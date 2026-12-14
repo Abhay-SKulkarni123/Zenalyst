@@ -37,7 +37,7 @@ CREATE INDEX IF NOT EXISTS dataset_schema_versions_lookup_idx
 -- Ordinal preserves the suggestion/definition order.
 CREATE TABLE IF NOT EXISTS dataset_schema_columns (
     id              BIGSERIAL PRIMARY KEY,
-    schema_version_id BIGINT    NOT NULL REFERENCES dataset_schema_versions(id) ON DELETE CASCADE,
+    schema_version_id BIGINT    NOT NULL REFERENCES dataset_schema_versions(id) ON DELETE RESTRICT,
     ordinal         INTEGER     NOT NULL,
     source_name     TEXT        NOT NULL,
     meaning         TEXT        NOT NULL,

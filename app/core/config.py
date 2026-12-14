@@ -33,6 +33,7 @@ class Settings:
     database_url: str
     test_database_url: str | None = None
     base_url: str = "http://localhost:8000"
+    tenant_keys_file: str | None = None
 
     @classmethod
     def from_env(cls, *, require_database_url: bool = True) -> "Settings":
@@ -40,6 +41,7 @@ class Settings:
         database_url = os.environ.get("DATABASE_URL", "").strip()
         test_database_url = os.environ.get("TEST_DATABASE_URL", "").strip() or None
         base_url = os.environ.get("BASE_URL", "http://localhost:8000").strip() or "http://localhost:8000"
+        tenant_keys_file = os.environ.get("TENANT_KEYS_FILE", "").strip() or None
 
         if require_database_url and not database_url:
             raise ConfigError(
@@ -50,6 +52,7 @@ class Settings:
             database_url=database_url,
             test_database_url=test_database_url,
             base_url=base_url,
+            tenant_keys_file=tenant_keys_file,
         )
 
 
