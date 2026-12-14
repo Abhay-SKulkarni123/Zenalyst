@@ -5,16 +5,18 @@
 .PHONY: setup migrate seed run test
 
 setup:    ## create a virtual environment and install dependencies
-	@echo "TODO: make setup" && exit 1
+	python -m venv .venv
+	.venv/Scripts/python -m pip install --upgrade pip
+	.venv/Scripts/python -m pip install -r requirements-dev.txt
 
 migrate:  ## create every table your service needs, on an empty database
-	@echo "TODO: make migrate" && exit 1
+	.venv/Scripts/python -m app.db.migrate
 
 seed:     ## load the raw rows (hint: python seed/load_seed.py)
-	@echo "TODO: make seed" && exit 1
+	.venv/Scripts/python seed/load_seed.py
 
 run:      ## start the API on http://localhost:8000
-	@echo "TODO: make run" && exit 1
+	@echo "TODO: make run (Phase 4+)" && exit 1
 
 test:     ## run your unit and database tests, then tests/public against the running service
-	@echo "TODO: make test" && exit 1
+	.venv/Scripts/python -m pytest -q
