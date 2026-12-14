@@ -204,3 +204,32 @@ def test_request_logging_does_not_log_api_key_on_auth_failure(tmp_path):
     records = [m for m in messages if "http_request" in m]
     assert records
     assert "super-secret" not in "\n".join(records)
+
+
+def test_unimplemented_tenant_route_still_enforces_auth(tmp_path):
+    """Regression: tenant-path auth runs before route resolution."""
+    client = make_client(tmp_path)
+    path = "/v1/tenants/green_valley/suggestions/does-not-exist"
+
+    res = client.get(path)
+    assert res.status_code == 401
+    assert res.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+    assert res.json()["detail"] == "Missing X-Api-Key header."
+
+    res = client.get(path, headers={"X-Api-Key": "unknown"})
+    assert res.status_code == 401
+    assert res.json()["detail"] == "Invalid API key."
+
+    res = client.get(path, headers={"X-Api-Key": "gv_test_key"})
+    assert res.status_code == 404
+    assert res.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+    assert res.json()["detail"] == "Resource not found."
+
+    res = client.get(path, headers={"X-Api-Key": "sr_test_key"})
+    assert res.status_code == 404
+    assert res.json() == {
+        "type": "urn:schoolsync:error:not_found",
+        "title": "Not Found",
+        "status": 404,
+        "detail": "Resource not found.",
+    }
