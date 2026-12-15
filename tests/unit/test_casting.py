@@ -132,4 +132,4 @@ def test_date_ambiguity_helper():
     assert is_ambiguous_date_value("13/07/2026", "DD/MM/YYYY") is False
     assert is_ambiguous_date_value("31/04/2026", "DD/MM/YYYY") is None  # invalid under suggested format
     assert is_ambiguous_date_value("2026-07-05", "YYYY-MM-DD") is False
-    assert is_ambiguous_date_value("07/07/2026", "DD/MM/YYYY") is False  # swapped parse gives same date
+    assert is_ambiguous_date_value("07/07/2026", "DD/MM/YYYY") is True  # parses under both orders

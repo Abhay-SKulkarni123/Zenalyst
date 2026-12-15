@@ -209,7 +209,7 @@ def test_request_logging_does_not_log_api_key_on_auth_failure(tmp_path):
 def test_unimplemented_tenant_route_still_enforces_auth(tmp_path):
     """Regression: tenant-path auth runs before route resolution."""
     client = make_client(tmp_path)
-    path = "/v1/tenants/green_valley/suggestions/does-not-exist"
+    path = "/v1/tenants/green_valley/not-a-route/does-not-exist"
 
     res = client.get(path)
     assert res.status_code == 401

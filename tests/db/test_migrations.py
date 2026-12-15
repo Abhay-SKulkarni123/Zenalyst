@@ -13,13 +13,13 @@ def _table_exists(conn, name: str) -> bool:
 
 def test_discover_migrations_finds_foundational_migration():
     migrations = discover_migrations()
-    assert [m.filename for m in migrations] == ["001_foundational_schema.sql"]
+    assert [m.filename for m in migrations] == ["001_foundational_schema.sql", "002_schema_suggestions.sql"]
     assert migrations[0].version == "001"
 
 
 def test_apply_migrations_creates_schema_and_tracks(clean_db):
     applied = apply_migrations(clean_db)
-    assert [m.filename for m in applied] == ["001_foundational_schema.sql"]
+    assert [m.filename for m in applied] == ["001_foundational_schema.sql", "002_schema_suggestions.sql"]
 
     with psycopg.connect(clean_db) as conn:
         assert _table_exists(conn, "schema_migrations")
@@ -29,28 +29,28 @@ def test_apply_migrations_creates_schema_and_tracks(clean_db):
         rows = conn.execute(
             "SELECT version, filename FROM schema_migrations ORDER BY version"
         ).fetchall()
-        assert rows == [("001", "001_foundational_schema.sql")]
+        assert rows == [("001", "001_foundational_schema.sql"), ("002", "002_schema_suggestions.sql")]
 
 
 def test_apply_migrations_is_idempotent(clean_db):
     first = apply_migrations(clean_db)
     second = apply_migrations(clean_db)
-    assert len(first) == 1
+    assert len(first) == 2
     assert second == []
 
     with psycopg.connect(clean_db) as conn:
         count = conn.execute("SELECT count(*) FROM schema_migrations").fetchone()[0]
-        assert count == 1
+        assert count == 2
 
 
 def test_migration_status_reports_pending_and_applied(clean_db):
     before = migration_status(clean_db)
     assert before["applied"] == []
-    assert before["pending"] == ["001_foundational_schema.sql"]
+    assert before["pending"] == ["001_foundational_schema.sql", "002_schema_suggestions.sql"]
 
     apply_migrations(clean_db)
     after = migration_status(clean_db)
-    assert after["applied"] == ["001_foundational_schema.sql"]
+    assert after["applied"] == ["001_foundational_schema.sql", "002_schema_suggestions.sql"]
     assert after["pending"] == []
 
 

@@ -158,10 +158,10 @@ def has_leading_zero(raw_value: Any) -> bool:
 def is_ambiguous_date_value(normalized: str, fmt: str) -> bool | None:
     """Return True/False when convertible under fmt; None when not convertible.
 
-    A value is genuinely ambiguous only when it parses with the suggested
-    format, also parses with the swapped day/month format, and the two parses
-    produce different calendar dates. Same day/month values (e.g. 07/07/2026)
-    are not ambiguous.
+    Per the API contract, a value is ambiguous when it parses with the
+    suggested format and also parses with the swapped day/month format.
+    Same day/month values (e.g. 10/10/2026) count as ambiguous too: they do
+    not reveal which order the source used.
     """
     parsed = _parse_date_with_format(normalized, fmt)
     if parsed is None:
@@ -169,7 +169,4 @@ def is_ambiguous_date_value(normalized: str, fmt: str) -> bool | None:
     swapped_fmt = AMBIGUOUS_DATE_FORMATS.get(fmt)
     if swapped_fmt is None:
         return False
-    swapped = _parse_date_with_format(normalized, swapped_fmt)
-    if swapped is None:
-        return False
-    return swapped != parsed
+    return _parse_date_with_format(normalized, swapped_fmt) is not None

@@ -17,6 +17,7 @@ from app.api.problems import (
     TYPE_VALIDATION,
     problem_response,
 )
+from app.domain.suggestions_service import ServiceError
 
 
 async def auth_error_handler(request: Request, exc: AuthError):
@@ -65,6 +66,16 @@ async def http_exception_handler(request: Request, exc: HTTPException | Starlett
         title="Request Error",
         detail="The request could not be processed.",
         type_="urn:schoolsync:error:request_error",
+    )
+
+
+async def service_error_handler(request: Request, exc: ServiceError):
+    return problem_response(
+        status_code=exc.status_code,
+        title=exc.title,
+        detail=exc.detail,
+        type_=exc.type_,
+        result=exc.result,
     )
 
 
