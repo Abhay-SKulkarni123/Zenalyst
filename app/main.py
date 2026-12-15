@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.auth import AuthError
+from app.api.routes.builds import router as builds_router
 from app.api.errors import (
     auth_error_handler,
     http_exception_handler,
@@ -27,6 +31,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     No database connections are opened during app creation/import.
     """
     app_settings = settings or Settings.from_env(require_database_url=False)
+    build_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="schoolsync-build")
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        build_executor.shutdown(wait=True)
 
     app = FastAPI(
         title="SchoolSync schema registry and clean-table service",
@@ -34,8 +44,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=lifespan,
     )
     app.state.settings = app_settings
+    app.state.build_executor = build_executor
 
     app.middleware("http")(request_middleware)
 
@@ -52,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(suggestions_router)
     app.include_router(versions_router)
+    app.include_router(builds_router)
 
     return app
 

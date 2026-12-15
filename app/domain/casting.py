@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 import re
 from typing import Any
 
@@ -96,6 +97,7 @@ def cast_boolean(raw_value: Any) -> CastResult:
     return CastResult(False, None, normalized, "invalid_boolean")
 
 
+@lru_cache(maxsize=8192)
 def _parse_date_with_format(normalized: str, fmt: str) -> date | None:
     pattern = SUPPORTED_DATE_FORMATS.get(fmt)
     if pattern is None:
