@@ -41,6 +41,55 @@ def test_classify_change_covers_contract_types():
     assert classify_change(v1, other) == "other"
 
 
+def test_classify_change_rejects_reordered_existing_columns_when_adding():
+    old = [col("A", "student_id", part_of_id=True), col("B", "student_name")]
+    reordered_with_addition = [
+        old[1],
+        old[0],
+        col("C", "other", can_be_empty=True),
+    ]
+    assert classify_change(old, reordered_with_addition) == "other"
+
+
+def test_classify_change_rejects_reordered_remaining_columns_when_removing():
+    old = [
+        col("A", "student_id", part_of_id=True),
+        col("B", "student_name"),
+        col("C", "house", can_be_empty=True),
+    ]
+    assert classify_change(old, [old[2], old[0]]) == "other"
+
+
+def test_classify_change_rejects_reordered_columns_when_widening():
+    old = [col("A", "student_id", part_of_id=True), col("B", "marks", "integer")]
+    widened_and_reordered = [col("B", "marks", "decimal"), old[0]]
+    assert classify_change(old, widened_and_reordered) == "other"
+
+
+def test_classify_change_rejects_reordered_rename():
+    old = [
+        col("A", "student_id", part_of_id=True),
+        col("Roll_No", "house", can_be_empty=True),
+        col("B", "remarks", can_be_empty=True),
+    ]
+    reordered_rename = [
+        col("House", "house", can_be_empty=True),
+        old[0],
+        old[2],
+    ]
+    assert classify_change(old, reordered_rename) == "other"
+
+
+def test_classify_change_keeps_named_types_without_reorder():
+    v1 = [col("Code", "student_id", part_of_id=True), col("Marks", "marks", "integer")]
+    added = v1 + [col("House", "house", can_be_empty=True)]
+    assert classify_change(v1, added) == "column_added"
+    assert classify_change(added, v1) == "column_removed"
+
+    widened = [v1[0], col("Marks", "marks", "decimal")]
+    assert classify_change(v1, widened) == "type_widened"
+
+
 def test_columns_identical_includes_order_and_all_fields():
     a = [col("A", "student_id", part_of_id=True), col("B", "student_name")]
     assert columns_identical(a, [dict(c) for c in a])

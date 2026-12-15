@@ -60,47 +60,44 @@ def classify_change(
 
     added = [new_by_name[n] for n in new_names if n not in old_names]
     removed = [old_by_name[n] for n in old_names if n not in new_names]
-    common = [c["source_name"] for c in new_cols if c["source_name"] in old_names]  # preserve new order for common checks
+    old_order = [c["source_name"] for c in old_cols]
+    new_order = [c["source_name"] for c in new_cols]
 
-    # Unchanged common columns + only additions.
-    if not removed and added and all(old_by_name[n] == new_by_name[n] for n in common):
-        # also ensure no other changes (common are identical)
+    # Only additions: existing columns must appear unchanged, in the same relative order.
+    kept_in_new_order = [c for c in new_cols if c["source_name"] in old_names]
+    if not removed and added and kept_in_new_order == old_cols:
         return "column_added"
 
-    # Unchanged common columns + only removals.
-    if not added and removed and all(old_by_name[n] == new_by_name[n] for n in [c["source_name"] for c in old_cols if c["source_name"] in new_names]):
-        # ensure nothing else changed among remaining
+    # Only removals: remaining columns must appear unchanged, in the same relative order.
+    kept_in_old_order = [c for c in old_cols if c["source_name"] in new_names]
+    if not added and removed and new_cols == kept_in_old_order:
         return "column_removed"
 
-    # Exactly one removed and one added, same meaning and type.
+    # Exactly one removed and one added, same meaning and type, in the same position.
     if len(added) == 1 and len(removed) == 1 and len(old_cols) == len(new_cols):
-        # all other columns must be identical
-        removed_name = removed[0]["source_name"]
-        added_name = added[0]["source_name"]
-        others_old = [c for c in old_cols if c["source_name"] != removed_name]
-        others_new = [c for c in new_cols if c["source_name"] != added_name]
-        if others_old == others_new:
-            if removed[0]["meaning"] == added[0]["meaning"] and removed[0]["type"] == added[0]["type"]:
+        removed_col = removed[0]
+        added_col = added[0]
+        expected_new = [
+            added_col if c["source_name"] == removed_col["source_name"] else c
+            for c in old_cols
+        ]
+        if expected_new == new_cols:
+            if removed_col["meaning"] == added_col["meaning"] and removed_col["type"] == added_col["type"]:
                 return "column_renamed"
 
-    # Type widened: same columns; only changes are integer -> decimal.
-    if old_names == new_names and len(old_cols) == len(new_cols):
-        only_widening = True
+    # Type widened: same columns in the same order; only changes are integer -> decimal.
+    if old_order == new_order:
         any_change = False
-        for name in old_names:
-            o = old_by_name[name]
-            n = new_by_name[name]
-            if o == n:
+        for old_col, new_col in zip(old_cols, new_cols):
+            if old_col == new_col:
                 continue
             any_change = True
-            # only allowed change: type integer -> decimal, everything else same
-            o2 = dict(o)
-            n2 = dict(n)
-            if o2.pop("type") == "integer" and n2.pop("type") == "decimal" and o2 == n2:
+            old_fields = dict(old_col)
+            new_fields = dict(new_col)
+            if old_fields.pop("type") == "integer" and new_fields.pop("type") == "decimal" and old_fields == new_fields:
                 continue
-            only_widening = False
-            break
-        if any_change and only_widening:
+            return "other"
+        if any_change:
             return "type_widened"
 
     # Identical is not a named change type for "compared..." except it should be handled by caller.
