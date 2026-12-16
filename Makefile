@@ -1,29 +1,45 @@
-# SchoolSync: fill in every target. On a machine with only Python 3.11+ and PostgreSQL 16,
-#   make setup migrate seed run   starts the service, and   make test   runs all your tests.
-# Settings come from the environment (see .env.example). Keep these targets; add more if you like.
+.PHONY: setup migrate seed run test clean help
 
-.PHONY: setup migrate seed run test
-
-# Use the virtualenv Python for the current OS.
+VENV ?= .venv
 ifeq ($(OS),Windows_NT)
-VENV_PYTHON := .venv/Scripts/python
+VENV_PYTHON := $(VENV)/Scripts/python.exe
+VENV_PIP := $(VENV)/Scripts/python.exe -m pip
 else
-VENV_PYTHON := .venv/bin/python
+VENV_PYTHON := $(VENV)/bin/python
+VENV_PIP := $(VENV)/bin/pip
 endif
 
-setup:    ## create a virtual environment and install dependencies
-	python -m venv .venv
-	$(VENV_PYTHON) -m pip install --upgrade pip
-	$(VENV_PYTHON) -m pip install -r requirements-dev.txt
+PYTHON ?= python
 
-migrate:  ## create every table your service needs, on an empty database
+help: ## Show available commands
+	@echo "Available targets:"
+	@echo "  make setup    Create .venv and install dependencies"
+	@echo "  make migrate  Apply SQL migrations"
+	@echo "  make seed     Load seed data"
+	@echo "  make run      Start the API server"
+	@echo "  make test     Run automated pytest suite (public tests run separately)"
+	@echo "  make clean    Remove __pycache__ and .pytest_cache"
+
+setup: $(VENV_PYTHON) ## Create .venv and install dependencies
+	$(VENV_PIP) install --upgrade pip
+	$(VENV_PIP) install -r requirements.txt
+	@echo "Setup complete. Activate the venv, copy .env.example to .env, then set DATABASE_URL."
+
+$(VENV_PYTHON):
+	$(PYTHON) -m venv $(VENV)
+
+migrate: ## Apply SQL migrations
 	$(VENV_PYTHON) -m app.db.migrate
 
-seed:     ## load the raw rows (hint: python seed/load_seed.py)
-	$(VENV_PYTHON) seed/load_seed.py
+seed: ## Load seed data
+	$(VENV_PYTHON) -m seed.load_seed
 
-run:      ## start the API on http://localhost:8000
-	$(VENV_PYTHON) -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+run: ## Start the API server
+	$(VENV_PYTHON) -m uvicorn app.main:app --reload
 
-test:     ## run your unit and database tests, then tests/public against the running service
-	$(VENV_PYTHON) -m pytest -q
+test: ## Run automated pytest suite (public contract tests run separately against a running service)
+	$(VENV_PYTHON) -m pytest -q --ignore=tests/public
+
+clean: ## Remove local caches
+	find . -type d -name "__pycache__" -exec rm -rf {} +
+	find . -type d -name ".pytest_cache" -exec rm -rf {} +

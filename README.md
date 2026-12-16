@@ -1,100 +1,124 @@
-# SchoolSync: starter repository
+# SchoolSync (Zenalyst Take-Home)
 
-This is the starting point for the SchoolSync take-home assignment. Read the assignment brief (the PDF that came with this) first. This README covers what's in the repository and how to load the data.
+SchoolSync is a backend service for ingesting messy school CSV exports, proposing/reviewing schema mappings, building versioned clean tables, and validating candidate joins. It is implemented as a small FastAPI + PostgreSQL 16 service.
 
-To start: put this folder in a new Git repository and commit it unchanged to `main`. Do your work on a branch and open a pull request into `main` (see "What to submit" in the brief).
+## What is implemented
 
-Replace this README with your own when you submit: a new teammate should be able to set up and run your service from it.
+- Tenant-scoped API (`X-Api-Key` header) with RFC 9457 problem responses.
+- Schema suggestion evaluation and approval flow (`/suggestions`, `/approve`).
+- Immutable dataset schema versions and version listing/detail endpoints.
+- Asynchronous clean-table builds with job status, typed clean rows, rejected values, and rebuild replacement (no duplicate publication).
+- Join validation over published clean builds (`/joins/check`) using dataset column meanings.
+- Structured JSON request logging (`request_id`, `tenant_id`, method/path/status/duration).
+- SQL migrations in `app/db/migrations/` (applied via `make migrate`).
 
-## What's here
+Bonus activate/rollback endpoints are **not implemented** in this stage (deferred until core review/approval).
 
+## Architecture (high level)
+
+- `app/api/`: FastAPI routes, auth/deps, error mapping, middleware.
+- `app/domain/`: pure/transactional business logic (suggestion checks, schema diff, build transform/publish, join analysis).
+- `app/db/`: DB connection + migration runner.
+- `tests/unit`, `tests/db`, `tests/test_api_phase*.py`: automated tests. `tests/public` is assignment-provided contract tests (unchanged).
+
+Key design choices:
+- **Tenant isolation**: tenant is resolved from API key middleware and all DB reads/writes are filtered by `tenant_id`.
+- **Parameterized SQL only**: no dynamic SQL identifiers/values from request payloads; join keys are looked up as JSON data values (`values_json ->> key`) not SQL identifiers.
+- **Build publication safety**: rows/rejections are staged by `job_id`; a completed build is published by swapping `build_publications` in one DB transaction. Readers resolve the published job id, so in-progress builds do not expose partial rows.
+- **Join semantics**: empty keys (`NULL`/JSON null/empty string) never match and are excluded from denominators/uniqueness; match rate is left non-empty matched / left non-empty; unsafe when double-counts or match rate < 0.95.
+
+## Requirements
+
+- Python 3.11+ (project developed/tested in this workspace with Python 3.14.2; see limitations).
+- PostgreSQL 16 running locally.
+- Dependencies from `requirements.txt` (FastAPI/uvicorn/psycopg/pytest/python-dotenv).
+
+## Environment
+
+Copy `.env.example` to `.env` and set values:
+
+```env
+DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/schoolsync
+TEST_DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/schoolsync_test
+BASE_URL=http://127.0.0.1:8000
 ```
-schoolsync-assignment/
-├── README.md            this file
-├── .env.example         DATABASE_URL, TEST_DATABASE_URL and BASE_URL
-├── Makefile             empty targets: setup, migrate, seed, run, test
-├── openapi.yaml         the API you must build (paths and shapes are fixed)
-├── seed/
-│   ├── green_valley.sql.gz       term 1 raw rows for Green Valley Schools
-│   ├── sunrise.sql.gz            term 1 raw rows for Sunrise Academy
-│   ├── term_2/green_valley.sql.gz  new rows that arrive in term 2
-│   ├── load_seed.py              creates raw_records and loads the files
-│   └── tenants.json              API key for each school group
-├── suggestions/
-│   ├── term_1/          one AI suggestion per table, some wrong on purpose
-│   └── term_2/          next term's suggestions, after the schools change their files
-└── tests/public/        22 tests you can run against your running service
+
+`seed/tenants.json` maps API keys to tenant ids (used by app and public tests).
+
+## Setup / run (Windows PowerShell)
+
+```powershell
+python -m venv .venv
+. .venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env  # then edit DATABASE_URL/TEST_DATABASE_URL
+make migrate
+make seed
+make run
 ```
 
-## You need
-
-- Python 3.11 or later
-- PostgreSQL 16, running locally, with an empty database for the service and another for your tests
-- No Docker
-
-## Load the data
+## Setup / run (POSIX)
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install "psycopg[binary]>=3.1"
-export DATABASE_URL=postgresql://schoolsync:schoolsync@localhost:5432/schoolsync
-python seed/load_seed.py
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+cp .env.example .env  # then edit DATABASE_URL/TEST_DATABASE_URL
+make migrate
+make seed
+make run
 ```
 
-This creates `raw_records` (the table described in the brief) and loads about 3,71,000 rows. Running it again replaces the same files rather than duplicating them. Don't change `raw_records` or the loader; your service reads `raw_records` and creates its own tables.
+`make` targets are thin wrappers: `make migrate` runs `python -m app.db.migrate`, `make seed` runs `python -m seed.load_seed`, `make run` starts uvicorn, `make test` runs the automated pytest suite (`tests/`).
 
-| School group | Table | Rows (term 1) | Source files |
-| --- | --- | ---: | --- |
-| green_valley | students | 2,001 | gv_students_2026.xlsx |
-| green_valley | classes | 40 | gv_classes.csv |
-| green_valley | attendance | 2,50,000 | gv_attendance_term1.csv |
-| green_valley | exam_marks | 20,000 | gv_marks_term1.xlsx |
-| sunrise | students | 720 | Sunrise Student List.xlsx |
-| sunrise | classes | 14 | sunrise_classes.csv |
-| sunrise | attendance | 90,000 | Sunrise Attendance Jun-Nov.csv |
-| sunrise | exam_marks | 8,640 | Sunrise Results.xlsx |
+## API workflow (example)
 
-Every value in `row_data` is a string, exactly as the school sent it. Look at the data before you trust any suggestion:
-
-```sql
-SELECT source_row, row_data FROM raw_records
-WHERE tenant_id = 'green_valley' AND dataset = 'exam_marks' ORDER BY source_row LIMIT 5;
-```
-
-### Term 2
-
-Later in the year, Green Valley sends more files: Term 2 exam marks (some with half marks, such as `78.5`) and a list of new admissions with a new `House` column. Load them when you're ready to work on term 2:
+Use a tenant key from `seed/tenants.json`:
 
 ```bash
-python seed/load_seed.py --term 2
+# create suggestion
+curl -X POST http://127.0.0.1:8000/v1/tenants/green_valley/suggestions \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: <tenant-key>" \
+  -d '{"dataset":"students","columns":[...]}'
+
+# start build
+curl -X POST http://127.0.0.1:8000/v1/tenants/green_valley/datasets/students/builds \
+  -H "Content-Type: application/json" -H "X-Api-Key: <tenant-key>" \
+  -d '{"version":1}'
+
+# poll job / read rows / check join
+curl -H "X-Api-Key: <tenant-key>" http://127.0.0.1:8000/v1/tenants/green_valley/jobs/<job_id>
+curl -H "X-Api-Key: <tenant-key>" "http://127.0.0.1:8000/v1/tenants/green_valley/datasets/students/rows?version=1&limit=50"
+curl -X POST http://127.0.0.1:8000/v1/tenants/green_valley/joins/check \
+  -H "Content-Type: application/json" -H "X-Api-Key: <tenant-key>" \
+  -d '{"left":{"dataset":"exam_marks","column":"student_id"},"right":{"dataset":"students","column":"student_id"}}'
 ```
 
-The new rows join the same tables (`exam_marks` and `students`). Then try the suggestions in `suggestions/term_2/`.
+## Testing
 
-## API keys
-
-`seed/tenants.json` maps each API key to its school group. Send the key in the `X-Api-Key` header:
+Automated suite (uses `TEST_DATABASE_URL` / `DATABASE_URL` for DB tests):
 
 ```bash
-curl -s -X POST http://localhost:8000/v1/tenants/green_valley/suggestions \
-  -H "X-Api-Key: gv_live_7f3a9c51e2" -H "Content-Type: application/json" \
-  -d @suggestions/term_1/green_valley_exam_marks.json
+pytest -q
+# or
+make test
 ```
 
-## Public tests
+Public contract tests (assignment-provided) run against a running service and a seeded DB. Follow the two-cycle term1/term2 process in the assignment instructions; use isolated DBs for destructive/term2 seed cycles.
 
-The public tests call your running service over HTTP. Some of them add small datasets of their own to `raw_records` (their names start with `zz_`), so point `DATABASE_URL` at the database your service uses.
+Performance build test is opt-in:
 
 ```bash
-pip install -r tests/public/requirements.txt
-make run   # in another terminal
-BASE_URL=http://localhost:8000 DATABASE_URL=$DATABASE_URL pytest tests/public -v
+ZENALYST_RUN_PERFORMANCE=1 pytest -q tests/test_performance_phase6.py
 ```
 
-- Tests marked `term1` check exact numbers from the term 1 data. They're skipped once term 2 is loaded.
-- Tests marked `term2` run only after `python seed/load_seed.py --term 2`.
-- The tests can be run again and again: saving the same design twice returns the same version.
+## Known limitations
 
-So the full cycle is: load term 1, run the tests, load term 2, run them again. We run the same cycle, with many more tests, when we review your work.
-
-Don't change the public tests. Write your own unit and database tests too; `make test` should run all of them.
+- Bonus activation/rollback endpoints are not implemented yet.
+- Python 3.11+ compatibility was not re-verified on a Python 3.11 runtime in this workspace (local venv used Python 3.14.2). Dependencies are standard and code is 3.11-compatible by style, but this should be verified on 3.11+.
+- Suggestion evaluation and build transformation load raw rows into Python memory; acceptable for assignment scale but would need streaming/chunking for much larger datasets.
+- Join analysis uses set-based SQL but can be sensitive to planner/stats on fresh builds; a transaction-local planner guard is used to avoid a catastrophic nested-loop plan observed during Stage 2 investigation (see ADR).
+- Background build worker is in-process (`ThreadPoolExecutor`); a crashed worker can leave a job `running` (no automatic stale-job reaper). Active-job uniqueness prevents duplicate active builds.

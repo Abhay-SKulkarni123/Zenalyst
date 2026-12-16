@@ -525,3 +525,70 @@ def test_unknown_version_and_unknown_job_are_not_found(clean_db):
         with pytest.raises(ServiceError) as dataset_error:
             get_rows_page(conn, tenant=TENANT, dataset="missing", version=None, limit=10, cursor=None)
         assert dataset_error.value.status_code == 404
+
+def test_rows_read_previous_completed_build_while_new_build_running(clean_db, monkeypatch):
+    """Readers must see the previous complete build while a new build is running."""
+    import threading
+
+    apply_migrations(clean_db)
+    raw_rows = [("s.csv", 1, {"Code": "001", "Name": "Ada"}), ("s.csv", 2, {"Code": "002", "Name": "Bob"})]
+    with psycopg.connect(clean_db) as conn:
+        _insert_raw(conn, raw_rows)
+        v1 = _create_version(conn, _columns())
+        conn.commit()
+
+    # Build v1 to completion
+    with psycopg.connect(clean_db) as conn:
+        v1_job = create_build_job(conn, tenant=TENANT, dataset=DATASET, version=v1)
+        conn.commit()
+    process_build_job(clean_db, v1_job)
+    with psycopg.connect(clean_db) as conn:
+        before = get_rows_page(conn, tenant=TENANT, dataset=DATASET, version=1, limit=10, cursor=None)
+    assert len(before["rows"]) == 2
+    assert [r["student_id"] for r in before["rows"]] == ["001", "002"]
+
+    # Prepare v2 with different data
+    with psycopg.connect(clean_db) as conn:
+        conn.execute("DELETE FROM raw_records WHERE tenant_id=%s AND dataset=%s", (TENANT, DATASET))
+        _insert_raw(conn, [("s.csv", 1, {"Code": "010", "Name": "Zed"}), ("s.csv", 2, {"Code": "011", "Name": "Yin"}), ("s.csv", 3, {"Code": "012", "Name": "Xia"})])
+        v2 = _create_version(conn, _columns(), version=2)
+        conn.commit()
+
+    publish_started = threading.Event()
+    allow_publish = threading.Event()
+    real_publish = build_service._publish
+
+    def paused_publish(conn, **kwargs):
+        publish_started.set()
+        assert allow_publish.wait(timeout=10), "publish was not released"
+        return real_publish(conn, **kwargs)
+
+    monkeypatch.setattr(build_service, "_publish", paused_publish)
+
+    with psycopg.connect(clean_db) as conn:
+        v2_job = create_build_job(conn, tenant=TENANT, dataset=DATASET, version=v2)
+        conn.commit()
+
+    t = threading.Thread(target=process_build_job, args=(clean_db, v2_job))
+    t.start()
+    assert publish_started.wait(timeout=10)
+
+    # While v2 is running (staged but not published), readers must still see v1.
+    with psycopg.connect(clean_db) as conn:
+        during = get_rows_page(conn, tenant=TENANT, dataset=DATASET, version=None, limit=10, cursor=None)
+        assert during["version"] == 1
+        assert len(during["rows"]) == 2
+        assert [r["student_id"] for r in during["rows"]] == ["001", "002"]
+        # requesting v2 explicitly is not-built until publish completes
+        with pytest.raises(ServiceError) as exc:
+            get_rows_page(conn, tenant=TENANT, dataset=DATASET, version=2, limit=10, cursor=None)
+    assert exc.value.status_code == 409
+
+    allow_publish.set()
+    t.join(timeout=10)
+    assert not t.is_alive()
+
+    with psycopg.connect(clean_db) as conn:
+        after = get_rows_page(conn, tenant=TENANT, dataset=DATASET, version=2, limit=10, cursor=None)
+        assert len(after["rows"]) == 3
+        assert [r["student_id"] for r in after["rows"]] == ["010", "011", "012"]

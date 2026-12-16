@@ -115,7 +115,7 @@ def _side_stats(conn: psycopg.Connection, *, tenant: str, job_id: str, column: s
     # string are treated as empty and never match.
     row = conn.execute(
         """
-        WITH side AS (
+        WITH side AS MATERIALIZED (
             SELECT
                 CASE
                     WHEN values_json -> %s IS NULL THEN NULL
@@ -152,9 +152,13 @@ def _match_stats(
     right_job_id: str,
     right_column: str,
 ) -> dict[str, Any]:
+    # Freshly built tables may lack stats, causing PostgreSQL to pick a nested
+    # loop over the JSONB-key join (catastrophic on 20k-row GV datasets).
+    # The setting is transaction-local and scoped to this read-only query.
+    conn.execute("SET LOCAL enable_nestloop = off")
     row = conn.execute(
         """
-        WITH left_side AS (
+        WITH left_side AS MATERIALIZED (
             SELECT
                 id,
                 CASE
@@ -167,7 +171,7 @@ def _match_stats(
             FROM build_clean_rows
             WHERE tenant_id = %s AND job_id = %s
         ),
-        right_side AS (
+        right_side AS MATERIALIZED (
             SELECT
                 CASE
                     WHEN values_json -> %s IS NULL THEN NULL
@@ -179,10 +183,10 @@ def _match_stats(
             FROM build_clean_rows
             WHERE tenant_id = %s AND job_id = %s
         ),
-        left_non_empty AS (
+        left_non_empty AS MATERIALIZED (
             SELECT id, key FROM left_side WHERE key IS NOT NULL
         ),
-        right_counts AS (
+        right_counts AS MATERIALIZED (
             SELECT key, count(*)::int AS right_count
             FROM right_side
             WHERE key IS NOT NULL
