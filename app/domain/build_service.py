@@ -445,8 +445,6 @@ def _resolve_rows_version(
         if schema is None:
             raise _not_found("Version not found.")
         return version, schema
-    if not _dataset_exists(conn, tenant, dataset):
-        raise _not_found("Dataset not found.")
     row = conn.execute(
         """
         SELECT version FROM build_publications
@@ -456,6 +454,8 @@ def _resolve_rows_version(
         (tenant, dataset),
     ).fetchone()
     if row is None:
+        if not _dataset_exists(conn, tenant, dataset):
+            raise _not_found("Dataset not found.")
         raise _not_built()
     resolved = int(row[0])
     schema = _load_version(conn, tenant, dataset, resolved)

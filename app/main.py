@@ -19,6 +19,7 @@ from app.api.errors import (
     validation_error_handler,
 )
 from app.api.middleware import request_middleware
+from app.api.routes.joins import router as joins_router
 from app.api.routes.suggestions import router as suggestions_router
 from app.api.routes.versions import router as versions_router
 from app.core.config import Settings
@@ -65,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(suggestions_router)
     app.include_router(versions_router)
     app.include_router(builds_router)
+    app.include_router(joins_router)
 
     return app
 
