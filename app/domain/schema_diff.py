@@ -35,8 +35,27 @@ def normalize_columns(columns: Sequence[Mapping[str, Any]]) -> list[dict[str, An
     return [normalize_column(c) for c in columns]
 
 
+def _structural(col: Mapping[str, Any]) -> dict[str, Any]:
+    """Schema-structural fields used for change classification.
+
+    Confidence is metadata (LLM hint) and is not a schema-contract field;
+    it is preserved in storage but does not by itself change schema meaning.
+    """
+    c = normalize_column(col)
+    c.pop("confidence", None)
+    return c
+
+
+def _structural_columns(columns: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [_structural(c) for c in columns]
+
+
 def columns_identical(a: Sequence[Mapping[str, Any]], b: Sequence[Mapping[str, Any]]) -> bool:
-    return normalize_columns(a) == normalize_columns(b)
+    """Identical means the schema design is unchanged.
+
+    Confidence is metadata and does not define schema design.
+    """
+    return _structural_columns(a) == _structural_columns(b)
 
 
 def id_source_names(columns: Sequence[Mapping[str, Any]]) -> set[str]:
@@ -48,10 +67,10 @@ def classify_change(
     new_columns: Sequence[Mapping[str, Any]],
 ) -> str:
     """Return change_type compared with the latest saved version."""
-    new_cols = normalize_columns(new_columns)
+    new_cols = _structural_columns(new_columns)
     if old_columns is None:
         return "first_version"
-    old_cols = normalize_columns(old_columns)
+    old_cols = _structural_columns(old_columns)
 
     old_by_name = {c["source_name"]: c for c in old_cols}
     new_by_name = {c["source_name"]: c for c in new_cols}
@@ -117,8 +136,8 @@ def change_requires_person(
     if old_columns is None:
         return False
 
-    old_cols = normalize_columns(old_columns)
-    new_cols = normalize_columns(new_columns)
+    old_cols = _structural_columns(old_columns)
+    new_cols = _structural_columns(new_columns)
     old_by_name = {c["source_name"]: c for c in old_cols}
     old_names = set(old_by_name)
     new_names = {c["source_name"] for c in new_cols}

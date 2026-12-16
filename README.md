@@ -102,17 +102,29 @@ curl -X POST http://127.0.0.1:8000/v1/tenants/green_valley/joins/check \
 Automated suite (uses `TEST_DATABASE_URL` / `DATABASE_URL` for DB tests):
 
 ```bash
-pytest -q
+pytest -q --ignore=tests/public
 # or
 make test
 ```
 
-Public contract tests (assignment-provided) run against a running service and a seeded DB. Follow the two-cycle term1/term2 process in the assignment instructions; use isolated DBs for destructive/term2 seed cycles.
+`make test` runs the automated pytest suite and **excludes** `tests/public`.
+
+Public contract tests (assignment-provided, unchanged) are run separately. They require:
+- the API service running (`make run`) and reachable at `BASE_URL` (default `http://localhost:8000`),
+- `DATABASE_URL` pointing to the same PostgreSQL database the running service uses,
+- tenant API keys from `seed/tenants.json`,
+- the correct seeded state for the selected term.
+
+Run them as a two-cycle process on isolated DBs (term 2 seed is destructive to term 1 contract assumptions):
+1. Fresh DB: `make migrate && make seed` (term 1), start service against that DB, then run `pytest -q tests/public -m "not term2"`.
+2. Fresh DB: `make migrate && make seed` then `python -m seed.load_seed --term 2`, start service against that DB, then run `pytest -q tests/public -m "not term1"`.
+
+Do not run public tests against an incorrectly configured/unseeded DB and interpret failures as product defects.
 
 Performance build test is opt-in:
 
 ```bash
-ZENALYST_RUN_PERFORMANCE=1 pytest -q tests/test_performance_phase6.py
+ZENALYST_RUN_PERFORMANCE=1 DATABASE_URL=<seeded-db> pytest -q tests/test_performance_phase6.py
 ```
 
 ## Known limitations
