@@ -10,9 +10,9 @@ SchoolSync is a backend service for ingesting messy school CSV exports, proposin
 - Asynchronous clean-table builds with job status, typed clean rows, rejected values, and rebuild replacement (no duplicate publication).
 - Join validation over published clean builds (`/joins/check`) using dataset column meanings.
 - Structured JSON request logging (`request_id`, `tenant_id`, method/path/status/duration).
-- SQL migrations in `app/db/migrations/` (applied via `make migrate`).
+- SQL migrations in `app/db/migrations/` (applied via `python -m app.db.migrate` / `make migrate`).
 
-Bonus activate/rollback endpoints are **not implemented** in this stage (deferred until core review/approval).
+Bonus activation/rollback endpoints are **not implemented** in this stage (deferred until core review/approval).
 
 ## Architecture (high level)
 
@@ -29,9 +29,10 @@ Key design choices:
 
 ## Requirements
 
-- Python 3.11+ (project developed/tested in this workspace with Python 3.14.2; see limitations).
+- Python 3.11+ (project developed/tested in this workspace with Python 3.14.2; Python 3.11+ was not verified locally).
 - PostgreSQL 16 running locally.
 - Dependencies from `requirements.txt` (FastAPI/uvicorn/psycopg/pytest/python-dotenv).
+- GNU Make is optional; it was unavailable on the development Windows machine, so the equivalent underlying commands below were verified instead.
 
 ## Environment
 
@@ -53,10 +54,12 @@ python -m venv .venv
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 Copy-Item .env.example .env  # then edit DATABASE_URL/TEST_DATABASE_URL
-make migrate
-make seed
-make run
+python -m app.db.migrate
+python -m seed.load_seed
+python -m uvicorn app.main:app --reload
 ```
+
+If GNU Make is installed, `make migrate`, `make seed`, `make run`, and `make test` are equivalent thin wrappers for the commands in this README.
 
 ## Setup / run (POSIX)
 
@@ -66,12 +69,12 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 cp .env.example .env  # then edit DATABASE_URL/TEST_DATABASE_URL
-make migrate
-make seed
-make run
+python -m app.db.migrate
+python -m seed.load_seed
+python -m uvicorn app.main:app --reload
 ```
 
-`make` targets are thin wrappers: `make migrate` runs `python -m app.db.migrate`, `make seed` runs `python -m seed.load_seed`, `make run` starts uvicorn, `make test` runs the automated pytest suite (`tests/`).
+`make migrate` runs `python -m app.db.migrate`, `make seed` runs `python -m seed.load_seed`, `make run` starts uvicorn, and `make test` runs exactly `pytest -q --ignore=tests/public` (the automated suite only; public contract tests are excluded).
 
 ## API workflow (example)
 
@@ -107,17 +110,23 @@ pytest -q --ignore=tests/public
 make test
 ```
 
-`make test` runs the automated pytest suite and **excludes** `tests/public`.
+`make test` runs exactly `pytest -q --ignore=tests/public`. It does **not** run all tests under `tests/`; the assignment-provided `tests/public` contract suite is intentionally excluded.
 
 Public contract tests (assignment-provided, unchanged) are run separately. They require:
-- the API service running (`make run`) and reachable at `BASE_URL` (default `http://localhost:8000`),
+- the API service running (`python -m uvicorn app.main:app` / `make run`) and reachable at `BASE_URL` (default `http://localhost:8000`),
 - `DATABASE_URL` pointing to the same PostgreSQL database the running service uses,
 - tenant API keys from `seed/tenants.json`,
 - the correct seeded state for the selected term.
 
-Run them as a two-cycle process on isolated DBs (term 2 seed is destructive to term 1 contract assumptions):
-1. Fresh DB: `make migrate && make seed` (term 1), start service against that DB, then run `pytest -q tests/public -m "not term2"`.
-2. Fresh DB: `make migrate && make seed` then `python -m seed.load_seed --term 2`, start service against that DB, then run `pytest -q tests/public -m "not term1"`.
+Use the verified two-cycle workflow on one isolated DB per cycle:
+
+1. Create an isolated database; apply migrations (`python -m app.db.migrate`); load term 1 seed data (`python -m seed.load_seed`).
+2. Start the API against that database.
+3. Run term 1 public tests: `pytest -q tests/public -m "not term2"`.
+4. Load term 2 data into the **same** database (`python -m seed.load_seed --term 2`), preserving the schema versions and build state created by the term 1 workflow.
+5. Run term 2 public tests against that same running service/database: `pytest -q tests/public -m "not term1"`.
+
+A fresh term-2-only database is **not** equivalent: the term 2 tests depend on version/build state established by the term 1 workflow (for example, an existing term 1 version is required for `type_widened`, and Sunrise students version state is required for the removal/review case).
 
 Do not run public tests against an incorrectly configured/unseeded DB and interpret failures as product defects.
 
@@ -126,6 +135,17 @@ Performance build test is opt-in:
 ```bash
 ZENALYST_RUN_PERFORMANCE=1 DATABASE_URL=<seeded-db> pytest -q tests/test_performance_phase6.py
 ```
+
+## Performance evidence
+
+Verified Green Valley attendance build on an isolated seeded PostgreSQL database (term 1 seed, schema version approved, direct build path measured in this workspace):
+
+- 250,000 rows received
+- 249,875 rows loaded
+- 125 rows rejected
+- 25.0 seconds
+- Under-60-second target achieved
+- Peak working set approximately 357.3 MB (Windows process working-set measurement from `GetProcessMemoryInfo`, not a Python heap profile)
 
 ## Known limitations
 
