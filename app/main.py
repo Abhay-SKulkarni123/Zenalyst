@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -26,6 +27,24 @@ from app.api.routes.suggestions import router as suggestions_router
 from app.api.routes.versions import router as versions_router
 from app.core.config import Settings
 from app.domain.suggestions_service import ServiceError
+
+API_KEY_SCHEME = "ApiKey"
+TENANT_PATH_PREFIX = "/v1/tenants/"
+_HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "options"})
+
+
+def _add_api_key_security_to_openapi(schema: dict[str, Any]) -> dict[str, Any]:
+    """Document the existing middleware auth without changing runtime behavior."""
+    schemes = schema.setdefault("components", {}).setdefault("securitySchemes", {})
+    schemes[API_KEY_SCHEME] = {"type": "apiKey", "in": "header", "name": "X-Api-Key"}
+
+    for path, path_item in schema.get("paths", {}).items():
+        if not path.startswith(TENANT_PATH_PREFIX):
+            continue
+        for method, operation in path_item.items():
+            if method in _HTTP_METHODS and isinstance(operation, dict):
+                operation["security"] = [{API_KEY_SCHEME: []}]
+    return schema
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -71,6 +90,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(builds_router)
     app.include_router(joins_router)
     app.include_router(activation_router)
+
+    original_openapi = app.openapi
+
+    def openapi_with_api_key_auth() -> dict[str, Any]:
+        return _add_api_key_security_to_openapi(original_openapi())
+
+    app.openapi = openapi_with_api_key_auth
 
     return app
 

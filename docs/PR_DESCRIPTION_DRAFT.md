@@ -10,14 +10,15 @@ Implements SchoolSync backend on `feat/schoolsync-implementation`: tenant-authen
 - Join validation endpoint with set-based SQL and strict empty-key/match/double-count semantics.
 - Bonus activation/rollback (`/activate`, `/rollback`, 200/404/409 only): background-worker candidate build while request waits, row-identity + per-ID-group numeric validation, atomic active-pointer switch, stack-based rollback to previous completed publication, consistent default-version reads.
 - RFC9457 errors, structured JSON request logs, tenant isolation.
-- Swagger UI is served at `/docs`, the generated schema at `/openapi.json`, and `/` redirects to `/docs`; the redirect is excluded from the generated API schema, so `openapi.yaml` remains authoritative and unchanged.
+- Swagger UI is served at `/docs`, the generated schema at `/openapi.json`, and `/` redirects to `/docs`; the generated schema declares an `ApiKey` header scheme (`X-Api-Key`) on all tenant-scoped operations so Swagger shows an Authorize button. `/health` remains public and the redirect is excluded from the generated API schema, so `openapi.yaml` remains authoritative and unchanged.
 - Additive migration `004_activation_state.sql` (activation state/history tables); migrations `001-003` unchanged.
 
 ## Verification (actual, isolated real PostgreSQL 16 DBs)
 - Unit tests (`pytest -q tests/unit/...`): 129 passed in under 1s total.
 - Database integration tests (`pytest -q tests/db/...`): 68 passed (`test_config` 3, `test_connection` 5, `test_migrations` 5, `test_schema_suggestions` 8, `test_builds` 13, `test_joins` 8, `test_activation` 26).
 - API integration tests (`pytest -q tests/test_api_phase*.py tests/test_api_stage2_hardening.py`): 49 passed (phase-4 15, phase-5 9, phase-6 7, phase-7 5, phase-8 5, hardening 8), with 1 warning from Starlette's TestClient dependency.
-- Full non-public suite: `TEST_DATABASE_URL=postgresql://.../schoolsync_qa_core_7c3f91 .venv/Scripts/python -m pytest -q --ignore=tests/public` => `246 passed, 1 skipped, 1 warning in 62.96s (0:01:02)`.
+- OpenAPI/Swagger auth regression (`pytest -q tests/test_api_openapi_auth.py`): `6 passed, 1 warning in 0.56s`; served `/openapi.json` inspected live with 12/12 tenant operations secured and `/health` unsecured.
+- Full non-public suite: `TEST_DATABASE_URL=postgresql://.../schoolsync_qa_core_7c3f91 .venv/Scripts/python -m pytest -q --ignore=tests/public` => `252 passed, 1 skipped, 1 warning in 61.90s (0:01:01)`.
 - Targeted stale-active-publication regression: `pytest -q tests/db/test_activation.py -k rebuild_of_active_version_uses_current_publication` => `1 passed, 25 deselected in 1.27s`.
 - Independent HTTP probe across 9 endpoint groups × missing/unknown/cross-tenant keys plus docs/health routes => `31 checks, 0 failures`; 0 seeded API keys and 0 unknown probe keys found in request logs.
 - Clean install: applied `001`–`004`, second `app.db.migrate` reported `No pending migrations.`, then seeded term 1 with expected raw counts (GV attendance 250,000, GV exam_marks 20,000, GV students 2,001, GV classes 40; SR attendance 90,000, SR exam_marks 8,640, SR students 720, SR classes 14).

@@ -59,7 +59,7 @@ python -m seed.load_seed
 python -m uvicorn app.main:app --reload
 ```
 
-Once running, open `http://localhost:8000/` — it redirects to the Swagger UI at `/docs`. The machine-readable schema is served at `/openapi.json`, and `/health` is the unauthenticated readiness check. The authoritative contract file remains `openapi.yaml`; the generated docs are a convenience for exploration and do not add API paths.
+Once running, open `http://localhost:8000/` — it redirects to the Swagger UI at `/docs`. Use the **Authorize** button with a key from `seed/tenants.json` for tenant-scoped calls. The machine-readable schema is served at `/openapi.json`, and `/health` is the unauthenticated readiness check. The authoritative contract file remains `openapi.yaml`; the generated docs are a convenience for exploration and do not add API paths.
 
 If GNU Make is installed, `make migrate`, `make seed`, `make run`, and `make test` are equivalent thin wrappers for the commands in this README.
 
