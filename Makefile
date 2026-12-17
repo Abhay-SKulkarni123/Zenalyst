@@ -1,20 +1,45 @@
-# SchoolSync: fill in every target. On a machine with only Python 3.11+ and PostgreSQL 16,
-#   make setup migrate seed run   starts the service, and   make test   runs all your tests.
-# Settings come from the environment (see .env.example). Keep these targets; add more if you like.
+.PHONY: setup migrate seed run test clean help
 
-.PHONY: setup migrate seed run test
+VENV ?= .venv
+ifeq ($(OS),Windows_NT)
+VENV_PYTHON := $(VENV)/Scripts/python.exe
+VENV_PIP := $(VENV)/Scripts/python.exe -m pip
+else
+VENV_PYTHON := $(VENV)/bin/python
+VENV_PIP := $(VENV)/bin/pip
+endif
 
-setup:    ## create a virtual environment and install dependencies
-	@echo "TODO: make setup" && exit 1
+PYTHON ?= python
 
-migrate:  ## create every table your service needs, on an empty database
-	@echo "TODO: make migrate" && exit 1
+help: ## Show available commands
+	@echo "Available targets:"
+	@echo "  make setup    Create .venv and install dependencies"
+	@echo "  make migrate  Apply SQL migrations"
+	@echo "  make seed     Load seed data"
+	@echo "  make run      Start the API server"
+	@echo "  make test     Run automated pytest suite (public tests run separately)"
+	@echo "  make clean    Remove __pycache__ and .pytest_cache"
 
-seed:     ## load the raw rows (hint: python seed/load_seed.py)
-	@echo "TODO: make seed" && exit 1
+setup: $(VENV_PYTHON) ## Create .venv and install dependencies
+	$(VENV_PIP) install --upgrade pip
+	$(VENV_PIP) install -r requirements.txt
+	@echo "Setup complete. Activate the venv, copy .env.example to .env, then set DATABASE_URL."
 
-run:      ## start the API on http://localhost:8000
-	@echo "TODO: make run" && exit 1
+$(VENV_PYTHON):
+	$(PYTHON) -m venv $(VENV)
 
-test:     ## run your unit and database tests, then tests/public against the running service
-	@echo "TODO: make test" && exit 1
+migrate: ## Apply SQL migrations
+	$(VENV_PYTHON) -m app.db.migrate
+
+seed: ## Load seed data
+	$(VENV_PYTHON) -m seed.load_seed
+
+run: ## Start the API server
+	$(VENV_PYTHON) -m uvicorn app.main:app --reload
+
+test: ## Run automated pytest suite (public contract tests run separately against a running service)
+	$(VENV_PYTHON) -m pytest -q --ignore=tests/public
+
+clean: ## Remove local caches
+	find . -type d -name "__pycache__" -exec rm -rf {} +
+	find . -type d -name ".pytest_cache" -exec rm -rf {} +

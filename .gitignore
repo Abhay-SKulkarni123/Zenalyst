@@ -7,3 +7,6 @@ __pycache__/
 # Private working notes: never commit or push these.
 PROJECT_STORY_PRIVATE.md
 PHASE_REPORTS_PRIVATE/
+
+# Original assignment input (local reference only; not part of submitted repo)
+Zenalyst_Take-home_SchoolSync_Backend.pdf
