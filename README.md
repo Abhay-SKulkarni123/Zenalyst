@@ -174,6 +174,49 @@ Verified Green Valley attendance build on an isolated seeded PostgreSQL database
 - Under-60-second target achieved
 - Peak working set approximately 357.3 MB (Windows process working-set measurement from `GetProcessMemoryInfo`, not a Python heap profile)
 
+An independent QA performance benchmark on a fresh isolated DB also passed: `1 passed in 36.60s` (measured call `36.28s`, <60s target).
+
+## Verification evidence
+
+### Automated (recorded)
+
+Recorded automated runs (isolated real PostgreSQL 16 databases; see `docs/PR_DESCRIPTION_DRAFT.md` for commands/counts):
+
+- Unit tests: 129 passed.
+- DB integration tests: 68 passed.
+- API integration tests: 49 passed (phase-4/5/6/7/8 + hardening), plus 1 Starlette TestClient deprecation warning.
+- OpenAPI/Swagger auth regression: 6 passed.
+- Full non-public suite: `pytest -q --ignore=tests/public` => 252 passed, 1 skipped, 1 warning in 61.90s.
+- Performance benchmark: Green Valley attendance build 1 passed in 36.60s (measured call 36.28s, <60s target).
+- Public contract workflow (fresh isolated DB, real service, same DB before/after term 2 load): term 1 `20 passed, 2 deselected in 65.04s`; after term-2 seed load, term 2 `10 passed, 12 deselected in 3.75s`.
+
+### Read-only source/database inspection (recorded)
+
+- Green Valley `students` source columns inspected read-only against the development DB (`jsonb_object_keys` grouped query): 6 columns (`Admission_Date`, `Class`, `Date_of_Birth`, `Name`, `Roll_No`, `Section`), 2,001 rows, no leading/trailing whitespace in column names. No row values/personal data exposed.
+- Green Valley `attendance` source inspected read-only: single source file `gv_attendance_term1.csv`, 250,000 rows; `Roll_No`/`Date`/`Status` had 0 missing/null/empty/whitespace-only values; 125 `Date` values invalid for `DD/MM/YYYY` (all `YYYY-MM-DD`-shaped format mismatches); 0 duplicate `(Roll_No, Date)` composite keys; no other v1 schema violations found. Expected rejection breakdown from source+rules: 125 rejected rows / 249,875 loaded (not a separate build execution).
+
+### Manual Swagger verification (recorded)
+
+Manually verified through Swagger UI against the running local service:
+
+- Missing API key: 401.
+- Invalid API key: 401.
+- Cross-tenant access: 404.
+- Schema suggestion and validation.
+- Schema approval with optional `Admission_Date` override.
+- Existing schema version reused correctly.
+- Green Valley students build: 2,001 loaded, zero rejected.
+- Full pagination across 2,001 records.
+- Repeated build preserved the same 2,001 records.
+- Attendance build: 250,000 received, 249,875 loaded, 125 rejected.
+- Rejected records correctly preserve source file, source row, column, original value, and `cannot_convert` reason.
+- Three consecutive rejected-record pages inspected successfully.
+
+### Attempted manual checks / not manually re-verified
+
+- **Join (Swagger):** automated join coverage was previously reported as passing (`tests/unit/test_join_analysis.py`, `tests/db/test_joins.py`, `tests/test_api_phase7_joins.py`, and public safe/unsafe join cases). Existing automated tests cover safe/unsafe joins, cardinality, match rate, double-counting, validation, and tenant isolation. A live Swagger join request was attempted but returned `409 not_built` because a required completed build was unavailable in that service state; the live Swagger happy path was **not** passed and is recorded as blocked by its build prerequisite.
+- **Activation/rollback:** previously reported automated verification exists (DB/API activation suites and full non-public suite). Additional manual activation/rollback testing was **not** performed during this QA session; no fresh manual verification is claimed.
+
 ## Known limitations
 
 - Python 3.11+ compatibility was not re-verified on a Python 3.11 runtime in this workspace (local venv used Python 3.14.2). Dependencies are standard and code is 3.11-compatible by style, but this should be verified on 3.11+.

@@ -57,3 +57,9 @@ SchoolSync ingests raw school CSV rows into PostgreSQL, evaluates schema suggest
 - Added regression tests for tenant mismatch/extra fields/already-approved approval/cross-tenant resource access/hostile names/invalid join payloads/read-during-build visibility.
 - Join perf (seeded local DB): Sunrise ~13.6s before -> ~0.10s after; Green Valley ~130.1s before -> ~0.16s after (same correct decisions).
 - Attendance 250k build remains within target in prior measured run (~37s direct); Stage 2 focused on no-regression and evidence collection (see phase report).
+
+## Post-Stage 2 QA evidence (recorded)
+- Automated QA (isolated PostgreSQL 16 DBs): 129 unit + 68 DB integration + 49 API integration + 6 OpenAPI/Swagger auth regression passed; full non-public suite `252 passed, 1 skipped, 1 warning in 61.90s`. Performance benchmark `36.28s` (<60s). Public workflow: term1 `20 passed, 2 deselected`, term2 `10 passed, 12 deselected` on same DB after term-2 load.
+- Manual Swagger QA (recorded): missing/invalid API key `401`, cross-tenant `404`; suggestion+validation; approval with optional `Admission_Date` override; existing schema version reused; GV students build `2,001` loaded/0 rejected with full pagination and repeat-build consistency; attendance build `250,000` received/`249,875` loaded/`125` rejected with rejected-record fields/reason confirmed and three consecutive rejected pages inspected.
+- Manual join (Swagger): attempted but blocked by prerequisite `409 not_built` (required completed build unavailable in that service state). Automated join coverage passed previously and covers safe/unsafe, cardinality, match rate, double-counting, validation, tenant isolation; live Swagger happy path not claimed.
+- Manual activation/rollback: not performed during this QA session; no fresh manual verification claimed (automated verification exists).

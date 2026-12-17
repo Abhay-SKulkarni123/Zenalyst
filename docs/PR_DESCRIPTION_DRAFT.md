@@ -28,12 +28,32 @@ Implements SchoolSync backend on `feat/schoolsync-implementation`: tenant-authen
   - loaded term2 into the same DB: `python -m seed.load_seed --term 2`.
   - term2: `BASE_URL=http://127.0.0.1:8793 DATABASE_URL=... pytest -q tests/public -m "not term1"` => `10 passed, 12 deselected in 3.75s`.
 
+## Manual QA (recorded; Swagger/local service)
+- Verified: missing API key `401`; invalid API key `401`; cross-tenant access `404`.
+- Verified: schema suggestion and validation; schema approval with optional `Admission_Date` override; existing schema version reused correctly.
+- Verified: Green Valley students build `2,001` loaded, `0` rejected; full pagination across `2,001` records; repeated build preserved the same `2,001` records.
+- Verified: attendance build `250,000` received, `249,875` loaded, `125` rejected; rejected records preserve source file, source row, column, original value, and `cannot_convert` reason; three consecutive rejected-record pages inspected successfully.
+- Join (manual): automated join coverage previously reported as passing and covers safe/unsafe joins, cardinality, match rate, double-counting, validation, and tenant isolation. A live Swagger join request was attempted but returned `409 not_built` because a required completed build was unavailable in that service state; live Swagger happy path was **not** passed (blocked by build prerequisite).
+- Activation/rollback (manual): **not** performed during this QA session; no fresh manual verification claimed (automated verification exists as recorded above).
+
+## Read-only inspection (recorded)
+- `green_valley.students`: 6 source columns (`Admission_Date`, `Class`, `Date_of_Birth`, `Name`, `Roll_No`, `Section`), 2,001 rows, no leading/trailing whitespace in column names (aggregate query only; no row values exposed).
+- `green_valley.attendance`: `gv_attendance_term1.csv`, 250,000 rows; `Roll_No`/`Date`/`Status` missing/null/empty/whitespace-only all 0; 125 `Date` values invalid for `DD/MM/YYYY` (`YYYY-MM-DD` format mismatch); 0 duplicate `(Roll_No, Date)` composite keys; expected rejection breakdown from source+rules 125 rejected / 249,875 loaded (no build executed).
+
 ## Limitations / follow-ups
 - In-process background worker has no stale-running-job reaper after hard crash.
 - Suggestion/build pipelines load rows into Python memory (acceptable for assignment scale).
 - Python 3.11 runtime not re-verified in this workspace (venv used Python 3.14.2); Windows GNU Make not installed (`make` unavailable), equivalent Python commands verified.
 - FastAPI returns its standard 422 validation problem for non-integer path segments (including activation/rollback `version`), although the static OpenAPI responses for those two routes omit 422 because `version` is typed as integer.
 - Activation numeric validation requires declared ID columns when numeric meanings are compared; otherwise activation is refused with `409`.
+
+## Final submission checklist (see `docs/SUBMISSION_CHECKLIST.md`)
+- [x] Protected files unchanged (`openapi.yaml`, `tests/public/**`, `seed/**`, migrations 001-003).
+- [x] Automated evidence recorded (unit/DB/API/OpenAPI/full non-public/perf/public workflow).
+- [x] Manual Swagger QA recorded for auth, suggestion/approval, builds, pagination, rejections.
+- [ ] Join live Swagger happy path: blocked by `409 not_built` prerequisite (automated join coverage passed).
+- [ ] Fresh manual activation/rollback: not performed this QA session (automated verification exists).
+- [ ] Reviewer confirms before PR/push.
 
 ## Notes
 - `openapi.yaml`, `tests/public/**`, and `seed/**` unchanged.
