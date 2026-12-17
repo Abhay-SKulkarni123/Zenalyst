@@ -180,7 +180,7 @@ An independent QA performance benchmark on a fresh isolated DB also passed: `1 p
 
 ### Automated (recorded)
 
-Recorded automated runs (isolated real PostgreSQL 16 databases; see `docs/PR_DESCRIPTION_DRAFT.md` for commands/counts):
+Recorded automated runs (isolated real PostgreSQL 16 databases; see `submissions/PR_DESCRIPTION_DRAFT.md` for commands/counts):
 
 - Unit tests: 129 passed.
 - DB integration tests: 68 passed.
@@ -221,7 +221,7 @@ Manually verified through Swagger UI against the running local service:
 
 - Python 3.11+ compatibility was not re-verified on a Python 3.11 runtime in this workspace (local venv used Python 3.14.2). Dependencies are standard and code is 3.11-compatible by style, but this should be verified on 3.11+.
 - Suggestion evaluation and build transformation load raw rows into Python memory; acceptable for assignment scale but would need streaming/chunking for much larger datasets.
-- Join analysis uses set-based SQL but can be sensitive to planner/stats on fresh builds; a transaction-local planner guard is used to avoid a catastrophic nested-loop plan observed during Stage 2 investigation (see ADR).
+- Join analysis uses set-based SQL but can be sensitive to planner/stats on fresh builds; a transaction-local planner guard is used to avoid a catastrophic nested-loop plan observed during Stage 2 investigation (see `submissions/ADR-stage2-core.md`).
 - Background build/activation worker is in-process (`ThreadPoolExecutor`); a crashed worker can leave a job `running` (no automatic stale-job reaper). Active-job uniqueness prevents duplicate active builds, and activation can wait up to 180s for an in-progress build before returning `409`.
 - Activation numeric validation requires declared ID columns (`part_of_id`) in the active schema when numeric meanings are compared; if no ID columns exist, activation is refused with `409` rather than guessing row grouping.
 - FastAPI returns its standard 422 validation problem for malformed path/query parameters. The static OpenAPI responses for activate/rollback omit 422 because `version` is typed as an integer; non-integer values are framework validation errors, not business conflicts.

@@ -47,7 +47,7 @@ Implements SchoolSync backend on `feat/schoolsync-implementation`: tenant-authen
 - FastAPI returns its standard 422 validation problem for non-integer path segments (including activation/rollback `version`), although the static OpenAPI responses for those two routes omit 422 because `version` is typed as integer.
 - Activation numeric validation requires declared ID columns when numeric meanings are compared; otherwise activation is refused with `409`.
 
-## Final submission checklist (see `docs/SUBMISSION_CHECKLIST.md`)
+## Final submission checklist (see `SUBMISSION_CHECKLIST.md`)
 - [x] Protected files unchanged (`openapi.yaml`, `tests/public/**`, `seed/**`, migrations 001-003).
 - [x] Automated evidence recorded (unit/DB/API/OpenAPI/full non-public/perf/public workflow).
 - [x] Manual Swagger QA recorded for auth, suggestion/approval, builds, pagination, rejections.
