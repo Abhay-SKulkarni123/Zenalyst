@@ -43,9 +43,8 @@ Use this checklist before final manual submission. Do not claim items without ev
 - In-process worker; no stale-running-job reaper; activation can wait up to 180s on stuck build.
 - Suggestion/build pipelines load rows into memory (assignment scale).
 - Activation numeric validation requires declared ID columns for numeric comparisons (else 409).
-- FastAPI returns 422 for malformed typed path params (e.g., non-integer activation version) though static OpenAPI lists 200/404/409.
+- Framework-generated FastAPI 422 validation responses may apply where relevant for malformed typed path/query parameters (e.g., non-integer activation version), even though the static OpenAPI lists 200/404/409 for those two routes.
 
 ## Final packaging
-- [ ] Final reviewer confirms evidence references and limitations.
-- [ ] Create PR only after review (no PR created yet).
-- [ ] Push only after review decision.
+- [x] Branch pushed to `origin/feat/schoolsync-implementation`.
+- [x] PR created: [#1](https://github.com/Abhay-SKulkarni123/Zenalyst/pull/1).

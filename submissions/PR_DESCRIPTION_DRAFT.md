@@ -1,4 +1,7 @@
-# PR Draft (do not create PR automatically)
+# SchoolSync Backend — Pull Request
+
+- **PR:** [#1](https://github.com/Abhay-SKulkarni123/Zenalyst/pull/1)
+- **Branch:** `feat/schoolsync-implementation`
 
 ## Summary
 Implements SchoolSync backend on `feat/schoolsync-implementation`: tenant-authenticated schema suggestion/approval flow, versioned schema registry, async clean-table builds with publish-safe reads, join validation over published clean rows, and bonus activation/rollback with atomic active-version switching.
@@ -44,7 +47,7 @@ Implements SchoolSync backend on `feat/schoolsync-implementation`: tenant-authen
 - In-process background worker has no stale-running-job reaper after hard crash.
 - Suggestion/build pipelines load rows into Python memory (acceptable for assignment scale).
 - Python 3.11 runtime not re-verified in this workspace (venv used Python 3.14.2); Windows GNU Make not installed (`make` unavailable), equivalent Python commands verified.
-- FastAPI returns its standard 422 validation problem for non-integer path segments (including activation/rollback `version`), although the static OpenAPI responses for those two routes omit 422 because `version` is typed as integer.
+- Framework-generated FastAPI 422 validation responses may apply where relevant for malformed typed path/query parameters (for example, non-integer activation/rollback `version`), even though the static OpenAPI responses for those two routes list 200/404/409 because `version` is typed as integer.
 - Activation numeric validation requires declared ID columns when numeric meanings are compared; otherwise activation is refused with `409`.
 
 ## Final submission checklist (see `SUBMISSION_CHECKLIST.md`)
@@ -53,9 +56,11 @@ Implements SchoolSync backend on `feat/schoolsync-implementation`: tenant-authen
 - [x] Manual Swagger QA recorded for auth, suggestion/approval, builds, pagination, rejections.
 - [ ] Join live Swagger happy path: blocked by `409 not_built` prerequisite (automated join coverage passed).
 - [ ] Fresh manual activation/rollback: not performed this QA session (automated verification exists).
-- [ ] Reviewer confirms before PR/push.
+- [x] Branch pushed to `origin/feat/schoolsync-implementation`.
+- [x] PR created: [#1](https://github.com/Abhay-SKulkarni123/Zenalyst/pull/1).
 
 ## Notes
 - `openapi.yaml`, `tests/public/**`, and `seed/**` unchanged.
 - Migrations `001-003` unchanged; only additive `004_activation_state.sql` added.
-- No secrets/.env/private docs committed. No PR created.
+- No secrets/.env/private docs committed.
+- PR: [#1](https://github.com/Abhay-SKulkarni123/Zenalyst/pull/1).
