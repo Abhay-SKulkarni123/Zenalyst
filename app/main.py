@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.auth import AuthError
@@ -43,9 +44,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="SchoolSync schema registry and clean-table service",
         version="1.0.0",
-        docs_url=None,
-        redoc_url=None,
-        openapi_url=None,
         lifespan=lifespan,
     )
     app.state.settings = app_settings
@@ -59,6 +57,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(HTTPException, http_exception_handler)
     app.add_exception_handler(Exception, unhandled_error_handler)
+
+    @app.get("/", include_in_schema=False)
+    async def root() -> RedirectResponse:
+        return RedirectResponse(url="/docs")
 
     @app.get("/health")
     async def health() -> dict[str, str]:

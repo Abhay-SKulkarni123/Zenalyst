@@ -233,3 +233,28 @@ def test_unimplemented_tenant_route_still_enforces_auth(tmp_path):
         "status": 404,
         "detail": "Resource not found.",
     }
+
+
+def test_root_redirects_to_swagger_ui_without_expanding_api_contract(tmp_path):
+    """Regression: opening the server root must not look like a startup failure."""
+    client = make_client(tmp_path)
+
+    res = client.get("/", follow_redirects=False)
+    assert res.status_code == 307
+    assert res.headers["location"] == "/docs"
+    assert "/" not in client.app.openapi()["paths"]
+
+
+def test_swagger_ui_and_openapi_json_are_available(tmp_path):
+    """Regression: docs were disabled, leaving no browsable API entry point."""
+    client = make_client(tmp_path)
+
+    docs = client.get("/docs")
+    assert docs.status_code == 200
+    assert "swagger-ui" in docs.text.lower()
+
+    schema = client.get("/openapi.json")
+    assert schema.status_code == 200
+    paths = schema.json()["paths"]
+    assert "/health" in paths
+    assert "/" not in paths
