@@ -10,10 +10,10 @@ from typing import Any
 import psycopg
 
 from app.domain.build_service import (
+    _consistent_read,
     _dataset_exists,
     _load_version,
-    _publication_job_id,
-    _resolve_rows_version,
+    _resolve_published_version,
 )
 from app.domain.suggestions_service import ServiceError
 
@@ -88,14 +88,16 @@ def _resolve_side(
     column = side["column"]
 
     try:
-        resolved_version, schema = _resolve_rows_version(conn, tenant, dataset, version)
+        resolved_version, job_id = _resolve_published_version(conn, tenant=tenant, dataset=dataset, version=version)
     except ServiceError as exc:
         if exc.status_code == 404:
             if version is None:
                 raise _not_found(f"{label.capitalize()} dataset not found.") from exc
             raise _not_found(f"{label.capitalize()} version not found.") from exc
         raise
-    job_id = _publication_job_id(conn, tenant, dataset, resolved_version)
+    schema = _load_version(conn, tenant, dataset, resolved_version)
+    if schema is None:
+        raise _not_found(f"{label.capitalize()} version not found.")
 
     column_def = next((c for c in schema["columns"] if c["meaning"] == column), None)
     if column_def is None:
@@ -237,6 +239,19 @@ def check_join(conn: psycopg.Connection, *, tenant: str, payload: Any) -> dict[s
     left = _normalize_side(payload["left"], side="left")
     right = _normalize_side(payload["right"], side="right")
 
+    # Resolve both sides and compute all stats against one MVCC snapshot, so a
+    # concurrent activation/rollback switch cannot mix default versions.
+    with _consistent_read(conn):
+        return _check_join_sides(conn, tenant=tenant, left=left, right=right)
+
+
+def _check_join_sides(
+    conn: psycopg.Connection,
+    *,
+    tenant: str,
+    left: dict[str, Any],
+    right: dict[str, Any],
+) -> dict[str, Any]:
     left_resolved = _resolve_side(conn, tenant=tenant, side=left, label="left")
     right_resolved = _resolve_side(conn, tenant=tenant, side=right, label="right")
 

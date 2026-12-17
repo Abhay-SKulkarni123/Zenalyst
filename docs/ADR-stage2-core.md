@@ -30,6 +30,7 @@ SchoolSync ingests raw school CSV rows into PostgreSQL, evaluates schema suggest
 - Suggestion save/approval uses transactions, row lock (`FOR UPDATE`) and dataset advisory xact lock to prevent duplicate version races.
 - Build creation uses advisory lock + active-job uniqueness (partial unique index) for idempotent active builds.
 - Build processing stages rows/rejections by `job_id`, then publishes by upserting `build_publications` in one transaction; readers query by published `job_id`, so in-progress builds are invisible.
+- Activation/rollback (bonus) uses a per-tenant+dataset transaction-scoped advisory lock and `SELECT ... FOR UPDATE` on activation state/history rows. Candidate build runs in a worker-owned DB connection (no active-pointer mutation). Validation + pointer switch run in one transaction: re-resolve active publication with `FOR SHARE`, reject missing/rejected previously-loaded rows by `(source_file, source_row)`, compare numeric `NUMERIC` sums and non-null counts per declared ID group (`part_of_id`), then upsert active state/history. Rollback restores the previous history entry's publication and consumes one history row.
 
 ### 5. Build processing
 - In-process `ThreadPoolExecutor` runs builds after job row commit.
@@ -40,6 +41,7 @@ SchoolSync ingests raw school CSV rows into PostgreSQL, evaluates schema suggest
 
 ### 6. Joins
 - Join checks read published clean rows only.
+- Default row reads and default join sides resolve the active version when an activation pointer exists (otherwise latest published). Resolution/publication lookup/read happens in one consistent DB snapshot; if an activation pointer exists but its publication is missing, reads fail with `409 not_built` (no silent fallback).
 - Keys are extracted with parameterized JSONB access (`values_json ->> %s`), never dynamic SQL identifiers.
 - Empty/null/whitespace keys never match.
 - Stats are computed set-based in SQL (`count`, `count distinct`, grouped right counts, left join match aggregation).

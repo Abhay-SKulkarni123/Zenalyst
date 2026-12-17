@@ -17,6 +17,7 @@ def test_discover_migrations_finds_foundational_migration():
         "001_foundational_schema.sql",
         "002_schema_suggestions.sql",
         "003_build_lifecycle.sql",
+        "004_activation_state.sql",
     ]
     assert migrations[0].version == "001"
 
@@ -27,6 +28,7 @@ def test_apply_migrations_creates_schema_and_tracks(clean_db):
         "001_foundational_schema.sql",
         "002_schema_suggestions.sql",
         "003_build_lifecycle.sql",
+        "004_activation_state.sql",
     ]
 
     with psycopg.connect(clean_db) as conn:
@@ -41,18 +43,19 @@ def test_apply_migrations_creates_schema_and_tracks(clean_db):
             ("001", "001_foundational_schema.sql"),
             ("002", "002_schema_suggestions.sql"),
             ("003", "003_build_lifecycle.sql"),
+            ("004", "004_activation_state.sql"),
         ]
 
 
 def test_apply_migrations_is_idempotent(clean_db):
     first = apply_migrations(clean_db)
     second = apply_migrations(clean_db)
-    assert len(first) == 3
+    assert len(first) == 4
     assert second == []
 
     with psycopg.connect(clean_db) as conn:
         count = conn.execute("SELECT count(*) FROM schema_migrations").fetchone()[0]
-        assert count == 3
+        assert count == 4
 
 
 def test_migration_status_reports_pending_and_applied(clean_db):
@@ -62,6 +65,7 @@ def test_migration_status_reports_pending_and_applied(clean_db):
         "001_foundational_schema.sql",
         "002_schema_suggestions.sql",
         "003_build_lifecycle.sql",
+        "004_activation_state.sql",
     ]
 
     apply_migrations(clean_db)
@@ -70,6 +74,7 @@ def test_migration_status_reports_pending_and_applied(clean_db):
         "001_foundational_schema.sql",
         "002_schema_suggestions.sql",
         "003_build_lifecycle.sql",
+        "004_activation_state.sql",
     ]
     assert after["pending"] == []
 

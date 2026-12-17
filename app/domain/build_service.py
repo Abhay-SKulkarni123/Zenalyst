@@ -9,10 +9,12 @@ swapped in one transaction after a successful build.
 from __future__ import annotations
 
 import logging
-from typing import Any, Sequence
+from contextlib import contextmanager
+from typing import Any, Iterator, Sequence
 from uuid import uuid4
 
 import psycopg
+from psycopg.pq import TransactionStatus
 from psycopg.types.json import Jsonb
 
 from app.db.connection import connect
@@ -59,6 +61,16 @@ def _lock_target(conn: psycopg.Connection, tenant: str, dataset: str, version: i
         "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s || ':' || %s::text))",
         (tenant, dataset, int(version)),
     )
+
+
+@contextmanager
+def _consistent_read(conn: psycopg.Connection) -> Iterator[None]:
+    """Hold one MVCC snapshot for a multi-statement read when the connection is idle."""
+    was_idle = conn.info.transaction_status == TransactionStatus.IDLE
+    with conn.transaction():
+        if was_idle:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        yield
 
 
 def _columns_from_rows(rows: Sequence[tuple]) -> list[dict[str, Any]]:
@@ -416,38 +428,55 @@ def process_build_job(database_url: str, job_id: str) -> None:
         conn.close()
 
 
-def _publication_job_id(
-    conn: psycopg.Connection,
-    tenant: str,
-    dataset: str,
-    version: int,
-) -> str:
-    row = conn.execute(
-        """
-        SELECT job_id FROM build_publications
-        WHERE tenant_id = %s AND dataset = %s AND version = %s
-        """,
-        (tenant, dataset, version),
-    ).fetchone()
-    if row is None:
-        raise _not_built()
-    return str(row[0])
-
-
-def _resolve_rows_version(
-    conn: psycopg.Connection,
-    tenant: str,
-    dataset: str,
-    version: int | None,
-) -> tuple[int, dict[str, Any]]:
+def _resolve_published_version(
+    conn: psycopg.Connection, *, tenant: str, dataset: str, version: int | None
+) -> tuple[int, str]:
+    """Resolve version and published job_id consistently in one DB snapshot."""
     if version is not None:
         schema = _load_version(conn, tenant, dataset, version)
         if schema is None:
             raise _not_found("Version not found.")
-        return version, schema
+        row = conn.execute(
+            """
+            SELECT job_id FROM build_publications
+            WHERE tenant_id = %s AND dataset = %s AND version = %s
+            """,
+            (tenant, dataset, version),
+        ).fetchone()
+        if row is None:
+            raise _not_built()
+        return version, str(row[0])
+
+    # Active-version default (bonus). Fallback to legacy latest-published.
+    state = None
+    try:
+        with conn.transaction():
+            state = conn.execute(
+                """
+                SELECT active_version
+                FROM dataset_activation_state
+                WHERE tenant_id = %s AND dataset = %s
+                """,
+                (tenant, dataset),
+            ).fetchone()
+            if state is not None:
+                active_version = int(state[0])
+                pub = conn.execute(
+                    """
+                    SELECT job_id FROM build_publications
+                    WHERE tenant_id = %s AND dataset = %s AND version = %s
+                    """,
+                    (tenant, dataset, active_version),
+                ).fetchone()
+                if pub is None:
+                    raise _not_built("The active version has no completed build.")
+                return active_version, str(pub[0])
+    except psycopg.errors.UndefinedTable:
+        state = None
+
     row = conn.execute(
         """
-        SELECT version FROM build_publications
+        SELECT version, job_id FROM build_publications
         WHERE tenant_id = %s AND dataset = %s
         ORDER BY version DESC LIMIT 1
         """,
@@ -457,11 +486,7 @@ def _resolve_rows_version(
         if not _dataset_exists(conn, tenant, dataset):
             raise _not_found("Dataset not found.")
         raise _not_built()
-    resolved = int(row[0])
-    schema = _load_version(conn, tenant, dataset, resolved)
-    if schema is None:
-        raise _not_built()
-    return resolved, schema
+    return int(row[0]), str(row[1])
 
 
 def get_rows_page(
@@ -476,20 +501,19 @@ def get_rows_page(
     after = _decode_cursor(cursor)
     if cursor and after is None:
         raise _invalid_cursor()
-    resolved_version, _schema = _resolve_rows_version(conn, tenant, dataset, version)
-    job_id = _publication_job_id(conn, tenant, dataset, resolved_version)
-
-    rows = conn.execute(
-        """
-        SELECT id, source_file, source_row, values_json
-        FROM build_clean_rows
-        WHERE tenant_id = %s AND dataset = %s AND job_id = %s
-          AND (%s::bigint IS NULL OR id > %s::bigint)
-        ORDER BY id ASC
-        LIMIT %s
-        """,
-        (tenant, dataset, job_id, after, after, limit + 1),
-    ).fetchall()
+    with _consistent_read(conn):
+        resolved_version, job_id = _resolve_published_version(conn, tenant=tenant, dataset=dataset, version=version)
+        rows = conn.execute(
+            """
+            SELECT id, source_file, source_row, values_json
+            FROM build_clean_rows
+            WHERE tenant_id = %s AND dataset = %s AND job_id = %s
+              AND (%s::bigint IS NULL OR id > %s::bigint)
+            ORDER BY id ASC
+            LIMIT %s
+            """,
+            (tenant, dataset, job_id, after, after, limit + 1),
+        ).fetchall()
 
     page = rows[:limit]
     result_rows: list[dict[str, Any]] = []
@@ -520,22 +544,31 @@ def get_rejected_page(
     after = _decode_cursor(cursor)
     if cursor and after is None:
         raise _invalid_cursor()
-    schema = _load_version(conn, tenant, dataset, version)
-    if schema is None:
-        raise _not_found("Version not found.")
-    job_id = _publication_job_id(conn, tenant, dataset, version)
-
-    rows = conn.execute(
-        """
-        SELECT id, source_file, source_row, column_name, value, reason
-        FROM build_rejected_values
-        WHERE tenant_id = %s AND dataset = %s AND job_id = %s
-          AND (%s::bigint IS NULL OR id > %s::bigint)
-        ORDER BY id ASC
-        LIMIT %s
-        """,
-        (tenant, dataset, job_id, after, after, limit + 1),
-    ).fetchall()
+    with _consistent_read(conn):
+        schema = _load_version(conn, tenant, dataset, version)
+        if schema is None:
+            raise _not_found("Version not found.")
+        row = conn.execute(
+            """
+            SELECT job_id FROM build_publications
+            WHERE tenant_id = %s AND dataset = %s AND version = %s
+            """,
+            (tenant, dataset, version),
+        ).fetchone()
+        if row is None:
+            raise _not_built()
+        job_id = str(row[0])
+        rows = conn.execute(
+            """
+            SELECT id, source_file, source_row, column_name, value, reason
+            FROM build_rejected_values
+            WHERE tenant_id = %s AND dataset = %s AND job_id = %s
+              AND (%s::bigint IS NULL OR id > %s::bigint)
+            ORDER BY id ASC
+            LIMIT %s
+            """,
+            (tenant, dataset, job_id, after, after, limit + 1),
+        ).fetchall()
 
     page = rows[:limit]
     items = [

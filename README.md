@@ -11,8 +11,7 @@ SchoolSync is a backend service for ingesting messy school CSV exports, proposin
 - Join validation over published clean builds (`/joins/check`) using dataset column meanings.
 - Structured JSON request logging (`request_id`, `tenant_id`, method/path/status/duration).
 - SQL migrations in `app/db/migrations/` (applied via `python -m app.db.migrate` / `make migrate`).
-
-Bonus activation/rollback endpoints are **not implemented** in this stage (deferred until core review/approval).
+- Bonus activation/rollback endpoints: `POST /v1/tenants/{tenant}/datasets/{dataset}/versions/{version}/activate` and `.../rollback` (see "Bonus: activation / rollback" below).
 
 ## Architecture (high level)
 
@@ -25,6 +24,7 @@ Key design choices:
 - **Tenant isolation**: tenant is resolved from API key middleware and all DB reads/writes are filtered by `tenant_id`.
 - **Parameterized SQL only**: no dynamic SQL identifiers/values from request payloads; join keys are looked up as JSON data values (`values_json ->> key`) not SQL identifiers.
 - **Build publication safety**: rows/rejections are staged by `job_id`; a completed build is published by swapping `build_publications` in one DB transaction. Readers resolve the published job id, so in-progress builds do not expose partial rows.
+- **Activation safety (bonus)**: activation builds the candidate version in a background worker while the request waits, validates it against the current active version, then switches the active-version pointer atomically. Readers stay on the old active version until the switch commits. Rollback restores the previously active completed version from activation history (stack) without rebuilding or deleting historical build artifacts.
 - **Join semantics**: empty keys (`NULL`/JSON null/empty string) never match and are excluded from denominators/uniqueness; match rate is left non-empty matched / left non-empty; unsafe when double-counts or match rate < 0.95.
 
 ## Requirements
@@ -98,7 +98,32 @@ curl -H "X-Api-Key: <tenant-key>" "http://127.0.0.1:8000/v1/tenants/green_valley
 curl -X POST http://127.0.0.1:8000/v1/tenants/green_valley/joins/check \
   -H "Content-Type: application/json" -H "X-Api-Key: <tenant-key>" \
   -d '{"left":{"dataset":"exam_marks","column":"student_id"},"right":{"dataset":"students","column":"student_id"}}'
+
+# activate / rollback (bonus)
+curl -X POST http://127.0.0.1:8000/v1/tenants/green_valley/datasets/students/versions/2/activate \
+  -H "X-Api-Key: <tenant-key>"
+curl -X POST http://127.0.0.1:8000/v1/tenants/green_valley/datasets/students/versions/2/rollback \
+  -H "X-Api-Key: <tenant-key>"
 ```
+
+## Bonus: activation / rollback
+
+Implemented endpoints (OpenAPI contract unchanged):
+
+- `POST /v1/tenants/{tenant}/datasets/{dataset}/versions/{version}/activate`
+- `POST /v1/tenants/{tenant}/datasets/{dataset}/versions/{version}/rollback`
+
+Behavior:
+- Activation builds the target version if needed in a background worker thread while the HTTP request waits; it does not do the full rebuild in the request path and does not modify the active pointer during the build.
+- If the version is already active, activation returns `200` as a no-op.
+- Before switching, activation validates the candidate against the current active version in a locked transaction:
+  - row identity is `(source_file, source_row)`;
+  - every row loaded by the active version must also be loaded by the candidate (missing or rejected => `409`);
+  - for numeric columns (`integer`/`decimal`) present in both schemas by the same meaning, totals are compared per declared ID group (`part_of_id`) using PostgreSQL `NUMERIC` sums and non-null counts (nulls excluded from sums, but null-vs-zero/non-null-count changes are refused).
+- On success, the active-version pointer is switched atomically; readers continue to see the old active version until the switch commits.
+- Default reads (`GET /rows` without `version`, and join sides without `version`) use the active version when present; before first activation they use the latest published version. Explicit-version reads are unchanged.
+- Rollback is allowed only for the currently active version and only when a previously active completed version exists in activation history; it restores that previous version and consumes one history entry (stack behavior). It does not rebuild and does not delete historical build rows/jobs/publications.
+- Errors use existing problem types/statuses (`404` missing dataset/version, `409` not built/build in progress/build failed/validation conflict/rollback conflict). No new endpoints and no `202` activation response.
 
 ## Testing
 
@@ -149,8 +174,8 @@ Verified Green Valley attendance build on an isolated seeded PostgreSQL database
 
 ## Known limitations
 
-- Bonus activation/rollback endpoints are not implemented yet.
 - Python 3.11+ compatibility was not re-verified on a Python 3.11 runtime in this workspace (local venv used Python 3.14.2). Dependencies are standard and code is 3.11-compatible by style, but this should be verified on 3.11+.
 - Suggestion evaluation and build transformation load raw rows into Python memory; acceptable for assignment scale but would need streaming/chunking for much larger datasets.
 - Join analysis uses set-based SQL but can be sensitive to planner/stats on fresh builds; a transaction-local planner guard is used to avoid a catastrophic nested-loop plan observed during Stage 2 investigation (see ADR).
-- Background build worker is in-process (`ThreadPoolExecutor`); a crashed worker can leave a job `running` (no automatic stale-job reaper). Active-job uniqueness prevents duplicate active builds.
+- Background build/activation worker is in-process (`ThreadPoolExecutor`); a crashed worker can leave a job `running` (no automatic stale-job reaper). Active-job uniqueness prevents duplicate active builds.
+- Activation numeric validation requires declared ID columns (`part_of_id`) in the active schema when numeric meanings are compared; if no ID columns exist, activation is refused with `409` rather than guessing row grouping.
